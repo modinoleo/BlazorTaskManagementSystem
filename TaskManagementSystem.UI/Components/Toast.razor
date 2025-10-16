@@ -1,0 +1,55 @@
+﻿<div class="toast-container">
+    @if (IsVisible)
+    {
+        <div class="toast show" role="alert">
+            <div class="toast-header">
+                <i class="bi @GetIconClass() me-2"></i>
+                <strong class="me-auto">@Title</strong>
+                <button type="button" class="btn-close" @onclick="Hide"></button>
+            </div>
+            <div class="toast-body">
+                @Message
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public bool IsVisible { get; set; }
+    [Parameter] public string Title { get; set; } = "Notification";
+    [Parameter] public string Message { get; set; } = "";
+    [Parameter] public ToastType Type { get; set; } = ToastType.Info;
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    public enum ToastType
+    {
+        Success,
+        Error,
+        Warning,
+        Info
+    }
+
+    private string GetIconClass() => Type switch
+    {
+        ToastType.Success => "bi-check-circle-fill text-success",
+        ToastType.Error => "bi-x-circle-fill text-danger",
+        ToastType.Warning => "bi-exclamation-triangle-fill text-warning",
+        ToastType.Info => "bi-info-circle-fill text-info",
+        _ => "bi-info-circle-fill text-info"
+    };
+
+    private async Task Hide()
+    {
+        IsVisible = false;
+        await OnClose.InvokeAsync();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (IsVisible)
+        {
+            await Task.Delay(3000);
+            await Hide();
+        }
+    }
+}

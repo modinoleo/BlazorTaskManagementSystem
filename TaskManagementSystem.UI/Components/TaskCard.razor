@@ -1,0 +1,71 @@
+﻿@using TaskManagementSystemUI.Models
+@using TaskStatus = TaskManagementSystemUI.Models.TaskModel.TaskStatus;
+@using static TaskManagementSystemUI.Models.TaskModel
+
+<div class="col">
+    <div class="card h-100 task-card @GetPriorityClass(Task.Priority)">
+        <div class="card-body">
+            <div class="d-flex justify-content-between align-items-start mb-2">
+                <h5 class="card-title">@Task.Title</h5>
+                <span class="badge @GetPriorityBadgeClass(Task.Priority)">@Task.Priority</span>
+            </div>
+
+            @if (!string.IsNullOrEmpty(Task.Description))
+            {
+                <p class="card-text text-muted">@Task.Description</p>
+            }
+
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <span class="badge @GetStatusBadgeClass(Task.Status)">@Task.Status</span>
+                @if (Task.DueDate.HasValue)
+                {
+                    <small class="text-muted">
+                        <i class="bi bi-calendar"></i> @Task.DueDate.Value.ToString("MMM dd, yyyy")
+                    </small>
+                }
+            </div>
+
+            <div class="d-flex gap-2">
+                <button class="btn btn-sm btn-outline-primary" @onclick="() => OnEdit.InvokeAsync(Task)">
+                    <i class="bi bi-pencil"></i> Edit
+                </button>
+                <button class="btn btn-sm btn-outline-danger" @onclick="() => OnDelete.InvokeAsync(Task)">
+                    <i class="bi bi-trash"></i> Delete
+                </button>
+            </div>
+        </div>
+        <div class="card-footer text-muted">
+            <small>Created: @Task.CreatedDate.ToString("MMM dd, yyyy")</small>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter] public TaskDto Task { get; set; } = null!;
+    [Parameter] public EventCallback<TaskDto> OnEdit { get; set; }
+    [Parameter] public EventCallback<TaskDto> OnDelete { get; set; }
+
+    private string GetPriorityClass(TaskPriority priority) => priority switch
+    {
+        TaskPriority.High => "border-danger",
+        TaskPriority.Medium => "border-warning",
+        TaskPriority.Low => "border-success",
+        _ => ""
+    };
+
+    private string GetStatusBadgeClass(TaskStatus status) => status switch
+    {
+        TaskStatus.Todo => "bg-secondary",
+        TaskStatus.InProgress => "bg-warning text-dark",
+        TaskStatus.Done => "bg-success",
+        _ => "bg-secondary"
+    };
+
+    private string GetPriorityBadgeClass(TaskPriority priority) => priority switch
+    {
+        TaskPriority.High => "bg-danger",
+        TaskPriority.Medium => "bg-warning text-dark",
+        TaskPriority.Low => "bg-success",
+        _ => "bg-secondary"
+    };
+}

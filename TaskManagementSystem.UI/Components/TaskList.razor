@@ -1,0 +1,243 @@
+﻿@using TaskManagementSystem.UI.Services
+@using TaskStatus = TaskManagementSystemUI.Models.TaskModel.TaskStatus;
+@using static TaskManagementSystemUI.Models.TaskModel
+@inject ITaskApiService TaskService
+
+<div class="table-responsive">
+    @if (IsLoading)
+    {
+        <div class="loading-spinner">
+            <div class="spinner-border text-primary" role="status">
+                <span class="visually-hidden">Loading tasks...</span>
+            </div>
+        </div>
+    }
+    else if (Tasks?.Items?.Any() == true)
+    {
+        <table class="table table-hover">
+            <thead>
+                <tr>
+                    <th @onclick="() => SortBy(nameof(TaskDto.Title))" style="cursor: pointer;">
+                        Title <i class="bi bi-arrow-down-up"></i>
+                    </th>
+                    <th @onclick="() => SortBy(nameof(TaskDto.Status))" style="cursor: pointer;">
+                        Status <i class="bi bi-arrow-down-up"></i>
+                    </th>
+                    <th @onclick="() => SortBy(nameof(TaskDto.Priority))" style="cursor: pointer;">
+                        Priority <i class="bi bi-arrow-down-up"></i>
+                    </th>
+                    <th @onclick="() => SortBy(nameof(TaskDto.DueDate))" style="cursor: pointer;">
+                        Due Date <i class="bi bi-arrow-down-up"></i>
+                    </th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var task in GetSortedTasks())
+                {
+                    <tr class="@GetPriorityClass(task.Priority)">
+                        <td>
+                            @if (EditingTaskId == task.Id)
+                            {
+                                <input @bind="EditingTask!.Title" class="form-control form-control-sm" />
+                            }
+                            else
+                            {
+                                <strong>@task.Title</strong>
+                                @if (!string.IsNullOrEmpty(task.Description))
+                                {
+                                    <br />
+                                    <small class="text-muted">@task.Description</small>
+                                }
+                            }
+                        </td>
+                        <td>
+                            @if (EditingTaskId == task.Id)
+                            {
+                                <select @bind="EditingTask!.Status" class="form-select form-select-sm">
+                                    @foreach (var status in Enum.GetValues<TaskStatus>())
+                                    {
+                                        <option value="@status">@status</option>
+                                    }
+                                </select>
+                            }
+                            else
+                            {
+                                <span class="badge @GetStatusBadgeClass(task.Status)">@task.Status</span>
+                            }
+                        </td>
+                        <td>
+                            @if (EditingTaskId == task.Id)
+                            {
+                                <select @bind="EditingTask!.Priority" class="form-select form-select-sm">
+                                    @foreach (var priority in Enum.GetValues<TaskPriority>())
+                                    {
+                                        <option value="@priority">@priority</option>
+                                    }
+                                </select>
+                            }
+                            else
+                            {
+                                <span class="badge @GetPriorityBadgeClass(task.Priority)">@task.Priority</span>
+                            }
+                        </td>
+                        <td>
+                            @if (EditingTaskId == task.Id)
+                            {
+                                <input type="date" @bind="EditingTask!.DueDate" class="form-control form-control-sm" />
+                            }
+                            else
+                            {
+                                @(task.DueDate?.ToString("MMM dd, yyyy") ?? "-")
+                            }
+                        </td>
+                        <td>
+                            @if (EditingTaskId == task.Id)
+                            {
+                                <button class="btn btn-sm btn-success me-1" @onclick="() => SaveEdit(task.Id)">
+                                    <i class="bi bi-check"></i>
+                                </button>
+                                <button class="btn btn-sm btn-secondary" @onclick="CancelEdit">
+                                    <i class="bi bi-x"></i>
+                                </button>
+                            }
+                            else
+                            {
+                                <button class="btn btn-sm btn-primary me-1" @onclick="() => StartEdit(task)">
+                                    <i class="bi bi-pencil"></i>
+                                </button>
+                                <button class="btn btn-sm btn-danger" @onclick="() => OnDeleteClick.InvokeAsync(task)">
+                                    <i class="bi bi-trash"></i>
+                                </button>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+
+        <!-- Pagination -->
+        @if (Tasks.TotalPages > 1)
+        {
+            <nav>
+                <ul class="pagination justify-content-center">
+                    <li class="page-item @(Tasks.PageNumber == 1 ? "disabled" : "")">
+                        <button class="page-link" @onclick="() => OnPageChange.InvokeAsync(Tasks.PageNumber - 1)">Previous</button>
+                    </li>
+                    @for (int i = 1; i <= Tasks.TotalPages; i++)
+                    {
+                        var pageNum = i;
+                        <li class="page-item @(Tasks.PageNumber == pageNum ? "active" : "")">
+                            <button class="page-link" @onclick="() => OnPageChange.InvokeAsync(pageNum)">@pageNum</button>
+                        </li>
+                    }
+                    <li class="page-item @(Tasks.PageNumber == Tasks.TotalPages ? "disabled" : "")">
+                        <button class="page-link" @onclick="() => OnPageChange.InvokeAsync(Tasks.PageNumber + 1)">Next</button>
+                    </li>
+                </ul>
+            </nav>
+        }
+    }
+    else
+    {
+        <div class="alert alert-info">
+            <i class="bi bi-info-circle"></i> No tasks found. Create your first task to get started!
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public PaginatedResult<TaskDto>? Tasks { get; set; }
+    [Parameter] public bool IsLoading { get; set; }
+    [Parameter] public EventCallback<TaskDto> OnDeleteClick { get; set; }
+    [Parameter] public EventCallback<TaskDto> OnTaskUpdated { get; set; }
+    [Parameter] public EventCallback<int> OnPageChange { get; set; }
+
+    private Guid? EditingTaskId;
+    private UpdateTaskDto? EditingTask;
+    private string SortColumn = nameof(TaskDto.CreatedDate);
+    private bool SortAscending = false;
+
+    private void StartEdit(TaskDto task)
+    {
+        EditingTaskId = task.Id;
+        EditingTask = new UpdateTaskDto
+            {
+                Title = task.Title,
+                Description = task.Description,
+                Status = task.Status,
+                Priority = task.Priority,
+                DueDate = task.DueDate
+            };
+    }
+
+    private async Task SaveEdit(Guid taskId)
+    {
+        if (EditingTask != null)
+        {
+            var updatedTask = await TaskService.UpdateTaskAsync(taskId, EditingTask);
+            if (updatedTask != null)
+            {
+                await OnTaskUpdated.InvokeAsync(updatedTask);
+            }
+        }
+        CancelEdit();
+    }
+
+    private void CancelEdit()
+    {
+        EditingTaskId = null;
+        EditingTask = null;
+    }
+
+    private void SortBy(string column)
+    {
+        if (SortColumn == column)
+        {
+            SortAscending = !SortAscending;
+        }
+        else
+        {
+            SortColumn = column;
+            SortAscending = true;
+        }
+    }
+
+    private IEnumerable<TaskDto> GetSortedTasks()
+    {
+        if (Tasks?.Items == null) return Enumerable.Empty<TaskDto>();
+
+        return SortColumn switch
+        {
+            nameof(TaskDto.Title) => SortAscending ? Tasks.Items.OrderBy(t => t.Title) : Tasks.Items.OrderByDescending(t => t.Title),
+            nameof(TaskDto.Status) => SortAscending ? Tasks.Items.OrderBy(t => t.Status) : Tasks.Items.OrderByDescending(t => t.Status),
+            nameof(TaskDto.Priority) => SortAscending ? Tasks.Items.OrderBy(t => t.Priority) : Tasks.Items.OrderByDescending(t => t.Priority),
+            nameof(TaskDto.DueDate) => SortAscending ? Tasks.Items.OrderBy(t => t.DueDate) : Tasks.Items.OrderByDescending(t => t.DueDate),
+            _ => Tasks.Items
+        };
+    }
+
+    private string GetPriorityClass(TaskPriority priority) => priority switch
+    {
+        TaskPriority.High => "priority-high",
+        TaskPriority.Medium => "priority-medium",
+        TaskPriority.Low => "priority-low",
+        _ => ""
+    };
+
+    private string GetStatusBadgeClass(TaskStatus status) => status switch
+    {
+        TaskStatus.Todo => "bg-secondary",
+        TaskStatus.InProgress => "bg-warning text-dark",
+        TaskStatus.Done => "bg-success",
+        _ => "bg-secondary"
+    };
+
+    private string GetPriorityBadgeClass(TaskPriority priority) => priority switch
+    {
+        TaskPriority.High => "bg-danger",
+        TaskPriority.Medium => "bg-warning text-dark",
+        TaskPriority.Low => "bg-success",
+        _ => "bg-secondary"
+    };
+}

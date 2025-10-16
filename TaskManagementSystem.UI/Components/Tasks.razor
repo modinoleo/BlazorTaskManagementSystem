@@ -1,0 +1,354 @@
+﻿@using TaskManagementSystem.UI.Services
+@using TaskManagementSystemUI.Models
+@using TaskStatus = TaskManagementSystemUI.Models.TaskModel.TaskStatus;
+@using static TaskManagementSystemUI.Models.TaskModel
+@inject ITaskApiService TaskService
+
+<div class="container mt-4">
+    <div class="row mb-4">
+        <div class="col">
+            <h1><i class="bi bi-list-task"></i> Task Management System</h1>
+        </div>
+    </div>
+
+    <!-- Filters and Controls -->
+    <div class="card mb-4">
+        <div class="card-body">
+            <div class="row g-3">
+                <div class="col-md-3">
+                    <label class="form-label">Filter by Status</label>
+                    <select class="form-select" @onchange="FilterByStatus">
+                        <option value="">All Statuses</option>
+                        @foreach (var status in Enum.GetValues<TaskStatus>())
+                        {
+                            <option value="@status">@status</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">Filter by Priority</label>
+                    <select class="form-select" @onchange="FilterByPriority">
+                        <option value="">All Priorities</option>
+                        @foreach (var priority in Enum.GetValues<TaskPriority>())
+                        {
+                            <option value="@priority">@priority</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">View Mode</label>
+                    <div class="btn-group w-100" role="group">
+                        <button class="btn @(ViewMode == "table" ? "btn-primary" : "btn-outline-primary")" @onclick="ViewTableModeHandle">
+                            <i class="bi bi-table"></i> Table
+                        </button>
+                        <button class="btn @(ViewMode == "cards" ? "btn-primary" : "btn-outline-primary")" @onclick="ViewCardModeHandle">
+                            <i class="bi bi-grid-3x3-gap"></i> Cards
+                        </button>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">&nbsp;</label>
+                    <button class="btn btn-primary w-100" @onclick="ShowCreateForm">
+                        <i class="bi bi-plus-circle"></i> Create New Taskss
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Create/Edit Form -->
+    @if (ShowForm)
+    {
+        <div class="card mb-4">
+            <div class="card-header bg-primary text-white">
+                <h5 class="mb-0">@(IsEditing ? "Edit Task" : "Create New Task")</h5>
+            </div>
+            <div class="card-body">
+                <TaskForm Task="@CurrentTask"
+                OnSubmit="HandleFormSubmit"
+                OnCancel="CancelForm"
+                SubmitButtonText="@(IsEditing ? "Update Task" : "Create Task")"
+                IsSubmitting="@IsSubmitting" />
+            </div>
+        </div>
+    }
+
+    <!-- Task List or Cards -->
+    @if (ViewMode == "table")
+    {
+        <TaskList Tasks="@PaginatedTasks"
+        IsLoading="@IsLoading"
+        OnDeleteClick="ShowDeleteConfirmation"
+        OnTaskUpdated="HandleTaskUpdated"
+        OnPageChange="ChangePage" />
+    }
+    else
+    {
+        @if (IsLoading)
+        {
+            <div class="loading-spinner">
+                <div class="spinner-border text-primary" role="status">
+                    <span class="visually-hidden">Loading tasks...</span>
+                </div>
+            </div>
+        }
+        else if (PaginatedTasks?.Items?.Any() == true)
+        {
+            <div class="row row-cols-1 row-cols-md-2 row-cols-lg-3 g-4">
+                @foreach (var task in PaginatedTasks.Items)
+                {
+                    <TaskCard Task="@task"
+                    OnEdit="EditTask"
+                    OnDelete="ShowDeleteConfirmation" />
+                }
+            </div>
+
+            <!-- Pagination for Cards -->
+            @if (PaginatedTasks.TotalPages > 1)
+            {
+                <nav class="mt-4">
+                    <ul class="pagination justify-content-center">
+                        <li class="page-item @(PaginatedTasks.PageNumber == 1 ? "disabled" : "")">
+                            <button class="page-link" @onclick="() => ChangePage(PaginatedTasks.PageNumber - 1)">Previous</button>
+                        </li>
+                        @for (int i = 1; i <= PaginatedTasks.TotalPages; i++)
+                        {
+                            var pageNum = i;
+                            <li class="page-item @(PaginatedTasks.PageNumber == pageNum ? "active" : "")">
+                                <button class="page-link" @onclick="() => ChangePage(pageNum)">@pageNum</button>
+                            </li>
+                        }
+                        <li class="page-item @(PaginatedTasks.PageNumber == PaginatedTasks.TotalPages ? "disabled" : "")">
+                            <button class="page-link" @onclick="() => ChangePage(PaginatedTasks.PageNumber + 1)">Next</button>
+                        </li>
+                    </ul>
+                </nav>
+            }
+        }
+        else
+        {
+            <div class="alert alert-info">
+                <i class="bi bi-info-circle"></i> No tasks found. Create your first task to get started!
+            </div>
+        }
+    }
+
+    <!-- Confirm Dialog -->
+    <ConfirmDialog IsVisible="@ShowConfirmDialog"
+    Title="Delete Task"
+    Message="@($"Are you sure you want to delete the task '{TaskToDelete?.Title}'?")"
+    ConfirmButtonText="Delete"
+    OnConfirm="DeleteTask"
+    OnCancel="CancelDelete" />
+
+    <!-- Toast Notifications -->
+    <Toast IsVisible="@ShowToast"
+    Title="@ToastTitle"
+    Message="@ToastMessage"
+    Type="@ToastType"
+    OnClose="() => ShowToast = false" />
+</div>
+
+@code {
+    private PaginatedResult<TaskDto>? PaginatedTasks;
+    private CreateTaskDto CurrentTask = new();
+    private TaskDto? TaskToDelete;
+    private TaskDto? TaskToEdit;
+
+    private bool IsLoading = true;
+    private bool ShowForm = false;
+    private bool IsEditing = false;
+    private bool IsSubmitting = false;
+    private bool ShowConfirmDialog = false;
+    private bool ShowToast = false;
+
+    private string ViewMode = "table";
+    private string? FilterStatus;
+    private string? FilterPriority;
+    private string ToastTitle = "";
+    private string ToastMessage = "";
+    private Toast.ToastType ToastType = Toast.ToastType.Info;
+
+    private int CurrentPage = 1;
+    private int PageSize = 10;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadTasks();
+    }
+    private void ViewTableModeHandle()
+    {
+        ViewMode = "table";
+        StateHasChanged();
+    }
+    private void ViewCardModeHandle()
+    {
+        ViewMode = "card";
+        StateHasChanged();
+    }
+    private async Task LoadTasks()
+    {
+        IsLoading = true;
+        try
+        {
+            PaginatedTasks = await TaskService.GetTasksAsync(CurrentPage, PageSize, FilterStatus, FilterPriority);
+        }
+        catch (Exception ex)
+        {
+            ShowNotification("Error", $"Failed to load tasks: {ex.Message}", Toast.ToastType.Error);
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+
+    // private void ShowCreateForm()
+    // {
+    //     CurrentTask = new CreateTaskDto();
+    //     ShowForm = true;
+    //     IsEditing = false;
+    // }
+    private async Task ShowCreateForm()
+    {
+        CurrentTask = new CreateTaskDto();
+        ShowForm = true;
+        IsEditing = false;
+        await Task.CompletedTask;
+    }
+    private void EditTask(TaskDto task)
+    {
+        TaskToEdit = task;
+        CurrentTask = new CreateTaskDto
+            {
+                Title = task.Title,
+                Description = task.Description,
+                Status = task.Status,
+                Priority = task.Priority,
+                DueDate = task.DueDate
+            };
+        ShowForm = true;
+        IsEditing = true;
+    }
+
+    private async Task HandleFormSubmit(CreateTaskDto task)
+    {
+        IsSubmitting = true;
+        try
+        {
+            if (IsEditing && TaskToEdit != null)
+            {
+                var updateDto = new UpdateTaskDto
+                    {
+                        Title = task.Title,
+                        Description = task.Description,
+                        Status = task.Status,
+                        Priority = task.Priority,
+                        DueDate = task.DueDate
+                    };
+
+                var updatedTask = await TaskService.UpdateTaskAsync(TaskToEdit.Id, updateDto);
+                if (updatedTask != null)
+                {
+                    ShowNotification("Success", "Task updated successfully!", Toast.ToastType.Success);
+                }
+            }
+            else
+            {
+                var createdTask = await TaskService.CreateTaskAsync(task);
+                PaginatedTasks = await TaskService.GetTasksAsync(CurrentPage, PageSize, FilterStatus, FilterPriority);
+                StateHasChanged();
+                ShowNotification("Success", "Task created successfully!", Toast.ToastType.Success);
+            }
+
+            CancelForm();
+            await LoadTasks();
+        }
+        catch (Exception ex)
+        {
+            ShowNotification("Error", $"Failed to save task: {ex.Message}", Toast.ToastType.Error);
+        }
+        finally
+        {
+            IsSubmitting = false;
+        }
+    }
+
+    private async Task HandleTaskUpdated(TaskDto task)
+    {
+        ShowNotification("Success", "Task updated successfully!", Toast.ToastType.Success);
+        await LoadTasks();
+    }
+
+    private void CancelForm()
+    {
+        ShowForm = false;
+        CurrentTask = new CreateTaskDto();
+        TaskToEdit = null;
+        IsEditing = false;
+    }
+
+    private void ShowDeleteConfirmation(TaskDto task)
+    {
+        TaskToDelete = task;
+        ShowConfirmDialog = true;
+    }
+
+    private async Task DeleteTask()
+    {
+        if (TaskToDelete != null)
+        {
+            try
+            {
+                var deleted = await TaskService.DeleteTaskAsync(TaskToDelete.Id);
+                if (deleted)
+                {
+                    ShowNotification("Success", "Task deleted successfully!", Toast.ToastType.Success);
+                    await LoadTasks();
+                }
+            }
+            catch (Exception ex)
+            {
+                ShowNotification("Error", $"Failed to delete task: {ex.Message}", Toast.ToastType.Error);
+            }
+        }
+        CancelDelete();
+    }
+
+    private void CancelDelete()
+    {
+        TaskToDelete = null;
+        ShowConfirmDialog = false;
+    }
+
+    private async Task FilterByStatus(ChangeEventArgs e)
+    {
+        FilterStatus = e.Value?.ToString();
+        CurrentPage = 1;
+        await LoadTasks();
+    }
+
+    private async Task FilterByPriority(ChangeEventArgs e)
+    {
+        FilterPriority = e.Value?.ToString();
+        CurrentPage = 1;
+        await LoadTasks();
+    }
+
+    private async Task ChangePage(int page)
+    {
+        if (page < 1 || (PaginatedTasks != null && page > PaginatedTasks.TotalPages))
+            return;
+
+        CurrentPage = page;
+        await LoadTasks();
+    }
+
+    private void ShowNotification(string title, string message, Toast.ToastType type)
+    {
+        ToastTitle = title;
+        ToastMessage = message;
+        ToastType = type;
+        ShowToast = true;
+    }
+}
